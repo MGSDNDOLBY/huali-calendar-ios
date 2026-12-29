@@ -56,33 +56,16 @@ struct YearOverviewView: View {
                 if showTerms {
                     LazyVStack(spacing: 8) {
                         ForEach(terms) { term in
-                            Button {
-                                state.select(term.date)
-                                state.tab = .calendar
-                            } label: {
-                                HStack {
-                                    Text(term.name)
-                                        .font(.hualiSerif(18, weight: .semibold))
-                                        .foregroundStyle(HualiPalette.jade)
-                                        .frame(width: 70, alignment: .leading)
-                                    Text(term.ymd)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Spacer()
-                                    Text("农历\(term.lunarHint)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(13)
-                                .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.24), in: RoundedRectangle(cornerRadius: 16))
-                            }
-                            .buttonStyle(.plain)
+                            solarTermRow(term)
                         }
                     }
                 } else {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(1...12, id: \.self) { m in
-                            miniMonthCard(year: year, month: m)
+                            MiniMonthCard(year: year, month: m) {
+                                state.select(CalClock.date(year: year, month: m, day: 1))
+                                state.tab = .calendar
+                            }
                         }
                     }
                 }
@@ -92,49 +75,111 @@ struct YearOverviewView: View {
         }
     }
 
-    private func miniMonthCard(year: Int, month: Int) -> some View {
-        let days = DayCache.monthDays(year: year, month: month)
-        let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-        return Button {
-            state.select(CalClock.date(year: year, month: month, day: 1))
+    private func solarTermRow(_ term: FestivalItem) -> some View {
+        Button {
+            state.select(term.date)
             state.tab = .calendar
-            UIImpactFeedbackGenerator(style: .light).impactOccurred()
         } label: {
+            HStack {
+                Text(term.name)
+                    .font(.hualiSerif(18, weight: .semibold))
+                    .foregroundStyle(HualiPalette.jade)
+                    .frame(width: 70, alignment: .leading)
+                Text(term.ymd)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("农历\(term.lunarHint)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(13)
+            .glassPanel(scheme: scheme)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 迷你月历卡片（拆分视图以加快类型检查）
+
+private struct MiniMonthCard: View {
+    let year: Int
+    let month: Int
+    let onTap: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.tintColor) private var tint
+
+    private let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+    }
+    private var days: [DayInfo?] {
+        DayCache.monthDays(year: year, month: month)
+    }
+
+    var body: some View {
+        Button(action: onTap) {
             VStack(spacing: 6) {
-                HStack {
-                    Text("\(month)月").font(.hualiSerif(17, weight: .semibold))
-                    Spacer()
-                    if let first = days.compactMap({ $0 }).first {
-                        Text(first.lunarMonthText).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                HStack(spacing: 0) {
-                    ForEach(weekdays, id: \.self) { w in
-                        Text(w).font(.system(size: 8)).foregroundStyle(.tertiary).frame(maxWidth: .infinity)
-                    }
-                }
+                headerRow
+                weekdayRow
                 LazyVGrid(columns: columns, spacing: 2) {
-                    ForEach(days.indices, id: \.self) { i in
-                        Group {
-                            if let d = days[i] {
-                                Text("\(d.day)")
-                                    .font(.system(size: 9, weight: d.specialText != nil ? .bold : .regular))
-                                    .foregroundStyle(d.specialText != nil ? tint : (d.isWeekend ? Color.secondary : Color.primary))
-                                    .frame(maxWidth: .infinity, height: 15)
-                                    .background {
-                                        if d.isToday { Circle().fill(tint).frame(width: 15, height: 15) }
-                                    }
-                            } else {
-                                Text(" ").font(.system(size: 9)).frame(height: 15)
-                            }
-                        }
+                    ForEach(days.indices, id: \.self) { idx in
+                        MiniDayCell(info: days[idx])
                     }
                 }
             }
             .padding(12)
-            .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.24), in: RoundedRectangle(cornerRadius: 18))
+            .glassPanel(scheme: scheme)
         }
         .buttonStyle(.plain)
+    }
+
+    private var headerRow: some View {
+        HStack {
+            Text("\(month)月").font(.hualiSerif(17, weight: .semibold))
+            Spacer()
+            if let first = days.compactMap({ $0 }).first {
+                Text(first.lunarMonthText).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var weekdayRow: some View {
+        HStack(spacing: 0) {
+            ForEach(weekdays, id: \.self) { w in
+                Text(w)
+                    .font(.system(size: 8))
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+}
+
+private struct MiniDayCell: View {
+    let info: DayInfo?
+    @Environment(\.tintColor) private var tint
+
+    var body: some View {
+        if let d = info {
+            Text("\(d.day)")
+                .font(.system(size: 9, weight: d.specialText != nil ? .bold : .regular))
+                .foregroundStyle(foregroundColor(d))
+                .frame(maxWidth: .infinity, height: 15)
+                .background {
+                    if d.isToday {
+                        Circle().fill(tint).frame(width: 15, height: 15)
+                    }
+                }
+        } else {
+            Text(" ")
+                .font(.system(size: 9))
+                .frame(maxWidth: .infinity, height: 15)
+        }
+    }
+
+    private func foregroundColor(_ d: DayInfo) -> Color {
+        if d.specialText != nil { return tint }
+        return d.isWeekend ? Color.secondary : Color.primary
     }
 }
