@@ -274,7 +274,9 @@ struct DateJumpSheet: View {
 
                     if mode == 0 {
                         VStack(alignment: .leading, spacing: 12) {
-                            DatePicker("选择公历日期", selection: $gregorianDate, displayedComponents: .date)
+                            DatePicker("选择公历日期", selection: $gregorianDate,
+                                       in: CalClock.date(year: 1900, month: 1, day: 1)...CalClock.date(year: 2100, month: 12, day: 31),
+                                       displayedComponents: .date)
                                 .datePickerStyle(.graphical)
                                 .tint(tint)
                             Text("对应农历：\(gregorianInfo.lunarMonthText)\(gregorianInfo.lunarDayText) · \(gregorianInfo.yearGanZhi)年（\(gregorianInfo.zodiac)年）")
