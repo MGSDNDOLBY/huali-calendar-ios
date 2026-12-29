@@ -67,8 +67,8 @@ struct FestivalsView: View {
                         } label: {
                             HStack(spacing: 14) {
                                 VStack(spacing: 2) {
-                                    Text("\(item.dateMonth)").font(.caption2).foregroundStyle(.secondary)
-                                    Text("\(item.dateDay)")
+                                    Text("\(item.date.dateMonth)").font(.caption2).foregroundStyle(.secondary)
+                                    Text("\(item.date.dateDay)")
                                         .font(.system(size: 24, weight: .semibold, design: .rounded))
                                         .foregroundStyle(item.kind == .solarTerm ? HualiPalette.jade : tint)
                                 }

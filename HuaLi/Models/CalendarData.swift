@@ -77,6 +77,7 @@ struct DayInfo: Identifiable {
     let lunarFestivals: [String]
     let solarFestivals: [String]
     let holidayName: String?
+    let holiday: Holiday?
     let isAdjustmentWorkday: Bool
     let isRest: Bool
 
@@ -166,6 +167,7 @@ struct DayInfo: Identifiable {
             lunarFestivals: lFest,
             solarFestivals: sFest,
             holidayName: holiday?.name,
+            holiday: holiday,
             isAdjustmentWorkday: isAdjWork,
             isRest: isRest,
             yearGanZhi: lunar.yearInGanZhi,
@@ -298,10 +300,10 @@ enum CalendarCatalog {
                     items.append(FestivalItem(name: f, date: date, ymd: info.ymd, kind: .legal, daysAway: offset, lunarHint: hint))
                 }
             }
-            if let h = info.holidayName, !h.work && h.day == h.target {
-                let key = "法定-\(h)-\(info.ymd)"
+            if let h = info.holiday, !h.work && h.day == h.target {
+                let key = "法定-\(h.name)-\(info.ymd)"
                 if seen.insert(key).inserted {
-                    items.append(FestivalItem(name: h, date: date, ymd: info.ymd, kind: .legal, daysAway: offset, lunarHint: hint))
+                    items.append(FestivalItem(name: h.name, date: date, ymd: info.ymd, kind: .legal, daysAway: offset, lunarHint: hint))
                 }
             }
         }
@@ -345,10 +347,10 @@ enum CalendarCatalog {
                     out.append(FestivalItem(name: f, date: date, ymd: info.ymd, kind: .legal, daysAway: i, lunarHint: hint))
                 }
             }
-            if let h = info.holidayName, !h.work && h.day == h.target {
-                let key = "H\(h)-\(info.ymd)"
+            if let h = info.holiday, !h.work && h.day == h.target {
+                let key = "H\(h.name)-\(info.ymd)"
                 if seen.insert(key).inserted {
-                    out.append(FestivalItem(name: h, date: date, ymd: info.ymd, kind: .legal, daysAway: i, lunarHint: hint))
+                    out.append(FestivalItem(name: h.name, date: date, ymd: info.ymd, kind: .legal, daysAway: i, lunarHint: hint))
                 }
             }
         }

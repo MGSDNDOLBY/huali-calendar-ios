@@ -120,7 +120,7 @@ struct YearOverviewView: View {
                             if let d = days[i] {
                                 Text("\(d.day)")
                                     .font(.system(size: 9, weight: d.specialText != nil ? .bold : .regular))
-                                    .foregroundStyle(d.specialText != nil ? tint : (d.isWeekend ? .secondary : .primary))
+                                    .foregroundStyle(d.specialText != nil ? tint : (d.isWeekend ? Color.secondary : Color.primary))
                                     .frame(maxWidth: .infinity, height: 15)
                                     .background {
                                         if d.isToday { Circle().fill(tint).frame(width: 15, height: 15) }

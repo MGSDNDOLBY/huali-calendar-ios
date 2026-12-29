@@ -219,7 +219,7 @@ struct MonthCalendarCard: View {
                 VStack(spacing: 2) {
                     Text("\(info.day)")
                         .font(.system(size: 17, weight: isSelected || isToday ? .bold : .regular, design: .rounded))
-                        .foregroundStyle(isToday ? .white : (weekendTint ? tint : .primary))
+                        .foregroundStyle(isToday ? Color.white : (weekendTint ? tint : Color.primary))
                         .frame(width: 30, height: 30)
                         .background {
                             if isToday {
@@ -258,7 +258,7 @@ struct MonthCalendarCard: View {
                 if settings.showHolidayBadge, let h = info.holidayName {
                     Text(info.isAdjustmentWorkday ? "班" : "休")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(info.isAdjustmentWorkday ? .secondary : .white)
+                        .foregroundStyle(info.isAdjustmentWorkday ? Color.secondary : Color.white)
                         .background(info.isAdjustmentWorkday ? Color.gray.opacity(0.22) : tint, in: Capsule())
                         .padding(.top, 1)
                 }
