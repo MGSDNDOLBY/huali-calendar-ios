@@ -165,7 +165,8 @@ private struct MiniDayCell: View {
             Text("\(d.day)")
                 .font(.system(size: 9, weight: d.specialText != nil ? .bold : .regular))
                 .foregroundStyle(foregroundColor(d))
-                .frame(maxWidth: .infinity, height: 15)
+                .frame(height: 15)
+                .frame(maxWidth: .infinity)
                 .background {
                     if d.isToday {
                         Circle().fill(tint).frame(width: 15, height: 15)
@@ -174,7 +175,8 @@ private struct MiniDayCell: View {
         } else {
             Text(" ")
                 .font(.system(size: 9))
-                .frame(maxWidth: .infinity, height: 15)
+                .frame(height: 15)
+                .frame(maxWidth: .infinity)
         }
     }
 
