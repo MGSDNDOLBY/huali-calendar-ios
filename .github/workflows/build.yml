@@ -1,0 +1,51 @@
+name: build-huali
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-huali-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          swift --version
+
+      - name: Install XcodeGen
+        run: |
+          curl -fsSLo /tmp/xcodegen.zip "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip" || true
+          if [ -s /tmp/xcodegen.zip ] && unzip -tq /tmp/xcodegen.zip >/dev/null 2>&1; then
+            unzip -qo /tmp/xcodegen.zip -d "$HOME"
+            echo "$HOME/xcodegen/bin" >> "$GITHUB_PATH"
+          else
+            brew install xcodegen
+          fi
+          "$HOME/xcodegen/bin/xcodegen" --version || xcodegen --version
+
+      - name: Build unsigned IPA
+        run: |
+          chmod +x scripts/build-ipa.sh
+          ./scripts/build-ipa.sh
+
+      - name: Show IPA
+        run: ls -l build/HuaLi.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HuaLi-unsigned-ipa
+          path: build/HuaLi.ipa
+          if-no-files-found: error
