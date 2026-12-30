@@ -7,14 +7,13 @@ struct YearOverviewView: View {
     @Environment(\.tintColor) private var tint
     @State private var year: Int = CalClock.components(CalClock.today()).year ?? 2026
     @State private var showTerms = false
+    @State private var months: [Int: [DayBrief?]] = [:]
+    @State private var terms: [FestivalItem] = []
+    @State private var loading = true
 
     private var ganZhiText: String {
-        let info = DayCache.info(for: CalClock.date(year: year, month: 6, day: 1))
+        let info = DayCache.brief(for: CalClock.date(year: year, month: 6, day: 1))
         return "\(info.yearGanZhi)年 · \(info.zodiac)年"
-    }
-
-    private var terms: [FestivalItem] {
-        CalendarCatalog.solarTerms(year: year)
     }
 
     var body: some View {
@@ -53,7 +52,16 @@ struct YearOverviewView: View {
                     Spacer()
                 }
 
-                if showTerms {
+                if loading {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在排版全年历法…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 40)
+                    .frame(maxWidth: .infinity)
+                } else if showTerms {
                     LazyVStack(spacing: 8) {
                         ForEach(terms) { term in
                             solarTermRow(term)
@@ -62,9 +70,11 @@ struct YearOverviewView: View {
                 } else {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(1...12, id: \.self) { m in
-                            MiniMonthCard(year: year, month: m) {
+                            MiniMonthCard(year: year, month: m, days: months[m] ?? []) {
                                 state.select(CalClock.date(year: year, month: m, day: 1))
-                                state.tab = .calendar
+                                withAnimation(.easeInOut(duration: 0.22)) {
+                                    state.tab = .calendar
+                                }
                             }
                         }
                     }
@@ -73,12 +83,36 @@ struct YearOverviewView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
         }
+        .scrollIndicators(.hidden)
+        .task(id: year) {
+            await loadYear()
+        }
+    }
+
+    private func loadYear() async {
+        let y = year
+        loading = true
+        let result = await Task.detached(priority: .userInitiated) { () -> ([Int: [DayBrief?]], [FestivalItem]) in
+            var m: [Int: [DayBrief?]] = [:]
+            for month in 1...12 {
+                m[month] = DayCache.monthDays(year: y, month: month)
+            }
+            let t = CalendarCatalog.solarTerms(year: y)
+            return (m, t)
+        }.value
+        if y == year {
+            months = result.0
+            terms = result.1
+            loading = false
+        }
     }
 
     private func solarTermRow(_ term: FestivalItem) -> some View {
         Button {
             state.select(term.date)
-            state.tab = .calendar
+            withAnimation(.easeInOut(duration: 0.22)) {
+                state.tab = .calendar
+            }
         } label: {
             HStack {
                 Text(term.name)
@@ -100,11 +134,12 @@ struct YearOverviewView: View {
     }
 }
 
-// MARK: - 迷你月历卡片（拆分视图以加快类型检查）
+// MARK: - 迷你月历卡片
 
 private struct MiniMonthCard: View {
     let year: Int
     let month: Int
+    let days: [DayBrief?]
     let onTap: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.tintColor) private var tint
@@ -112,9 +147,6 @@ private struct MiniMonthCard: View {
     private let weekdays = ["日", "一", "二", "三", "四", "五", "六"]
     private var columns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-    }
-    private var days: [DayInfo?] {
-        DayCache.monthDays(year: year, month: month)
     }
 
     var body: some View {
@@ -157,7 +189,7 @@ private struct MiniMonthCard: View {
 }
 
 private struct MiniDayCell: View {
-    let info: DayInfo?
+    let info: DayBrief?
     @Environment(\.tintColor) private var tint
 
     var body: some View {
@@ -180,7 +212,8 @@ private struct MiniDayCell: View {
         }
     }
 
-    private func foregroundColor(_ d: DayInfo) -> Color {
+    private func foregroundColor(_ d: DayBrief) -> Color {
+        if d.isToday { return .white }
         if d.specialText != nil { return tint }
         return d.isWeekend ? Color.secondary : Color.primary
     }

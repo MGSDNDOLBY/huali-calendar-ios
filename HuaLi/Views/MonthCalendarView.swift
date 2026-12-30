@@ -74,7 +74,7 @@ struct SelectedDayHeroCard: View {
             Divider().opacity(0.35)
 
             HStack(spacing: 10) {
-                AlmanacPill(title: "宜", text: info.yi.prefix(3).joined(separator: " · ") , isGood: true)
+                AlmanacPill(title: "宜", text: info.yi.prefix(3).joined(separator: " · "), isGood: true)
                 AlmanacPill(title: "忌", text: info.ji.prefix(3).joined(separator: " · "), isGood: false)
             }
 
@@ -85,6 +85,9 @@ struct SelectedDayHeroCard: View {
                             Circle().fill(eventColor(ev.colorIndex)).frame(width: 6, height: 6)
                             Text(ev.timeText).font(.caption2).foregroundStyle(.secondary)
                             Text(ev.title).font(.caption.weight(.medium)).lineLimit(1)
+                            if ev.remind {
+                                Image(systemName: "bell.fill").font(.system(size: 8)).foregroundStyle(tint)
+                            }
                         }
                     }
                 }
@@ -99,7 +102,6 @@ private struct AlmanacPill: View {
     let title: String
     let text: String
     let isGood: Bool
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         HStack(spacing: 6) {
@@ -133,16 +135,20 @@ struct MonthCalendarCard: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.tintColor) private var tint
 
-    private var cells: [DayInfo?] {
+    private var cells: [DayBrief?] {
         DayCache.monthDays(year: year, month: month)
     }
 
-    private var monthLunarYear: DayInfo {
-        DayCache.info(for: CalClock.date(year: year, month: month, day: 1))
+    private var monthLunarYear: DayBrief {
+        DayCache.brief(for: CalClock.date(year: year, month: month, day: 1))
     }
 
     private var gridColumns: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
+    }
+
+    private var selectedYmd: String {
+        CalClock.ymd(selectedDate)
     }
 
     var body: some View {
@@ -189,13 +195,14 @@ struct MonthCalendarCard: View {
                     if let info = cells[idx] {
                         dayCell(info)
                     } else {
-                        Color.clear.frame(height: 50)
+                        Color.clear.frame(height: 54)
                     }
                 }
             }
         }
         .padding(14)
         .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.26), in: RoundedRectangle(cornerRadius: 24))
+        .contentShape(RoundedRectangle(cornerRadius: 24))
         .gesture(
             DragGesture(minimumDistance: 36)
                 .onEnded { value in
@@ -206,8 +213,8 @@ struct MonthCalendarCard: View {
     }
 
     @ViewBuilder
-    private func dayCell(_ info: DayInfo) -> some View {
-        let isSelected = CalClock.ymd(info.date) == CalClock.ymd(selectedDate)
+    private func dayCell(_ info: DayBrief) -> some View {
+        let isSelected = info.ymd == selectedYmd
         let isToday = info.isToday
         let weekendTint = settings.showWeekendTint && info.isWeekend
 
@@ -255,7 +262,7 @@ struct MonthCalendarCard: View {
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, minHeight: 54)
 
-                if settings.showHolidayBadge, let h = info.holidayName {
+                if settings.showHolidayBadge, let _ = info.holidayName {
                     Text(info.isAdjustmentWorkday ? "班" : "休")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(info.isAdjustmentWorkday ? Color.secondary : Color.white)
@@ -274,76 +281,10 @@ struct MonthCalendarCard: View {
     }
 
     private func specialColor(_ text: String) -> Color {
-        if ["春节", "除夕", "元宵", "国庆", "中秋节", "元旦"].contains(where: { text.contains($0) }) {
+        if ["春节", "除夕", "元宵", "国庆", "中秋", "元旦"].contains(where: { text.contains($0) }) {
             return tint
         }
         return HualiPalette.jade
-    }
-}
-
-// MARK: - Awe 风格横向卡片墙（即将到来的节气与节日）
-
-struct UpcomingCardWall: View {
-    let items: [FestivalItem]
-    var onSelect: (FestivalItem) -> Void
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.tintColor) private var tint
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("将至")
-                    .font(.subheadline.weight(.semibold))
-                Spacer()
-                Text("节气与节日")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 4)
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(items.prefix(12)) { item in
-                        Button {
-                            onSelect(item)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(item.kind.rawValue)
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(item.kind == .solarTerm ? HualiPalette.jade : tint)
-                                    Spacer()
-                                    if item.daysAway == 0 {
-                                        Text("今天")
-                                            .font(.caption2.weight(.bold))
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 7).padding(.vertical, 2)
-                                            .background(tint, in: Capsule())
-                                    } else {
-                                        Text("\(item.daysAway)天后")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Text(item.name)
-                                    .font(.hualiSerif(22, weight: .semibold))
-                                    .foregroundStyle(.primary)
-                                Text("\(item.ymd) · \(item.lunarHint)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .padding(14)
-                            .frame(width: 172, alignment: .leading)
-                            .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.26), in: RoundedRectangle(cornerRadius: 20))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 2)
-                .scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned)
-        }
     }
 }
 
@@ -479,6 +420,9 @@ struct EventsSection: View {
                                 }
                             }
                             Spacer()
+                            if ev.remind {
+                                Image(systemName: "bell.fill").font(.system(size: 10)).foregroundStyle(tint)
+                            }
                             Text(ev.timeText).font(.caption2).foregroundStyle(.secondary)
                             Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
                         }

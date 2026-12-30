@@ -1,20 +1,65 @@
 import Foundation
 import SwiftUI
 
-// MARK: - 日程记事
+// MARK: - 日程记事（纯本地，含本地通知提醒）
 
 struct CalendarEvent: Codable, Identifiable, Equatable {
-    var id: UUID = UUID()
+    var id: UUID
     var ymd: String
     var title: String
-    var note: String = ""
-    var hour: Int? = nil
-    var minute: Int? = nil
-    var colorIndex: Int = 0
+    var note: String
+    var hour: Int?
+    var minute: Int?
+    var colorIndex: Int
+    /// 是否到期提醒
+    var remind: Bool
+    /// 提前提醒分钟数（0 = 准点）
+    var advanceMinutes: Int
+
+    init(ymd: String, title: String) {
+        self.id = UUID()
+        self.ymd = ymd
+        self.title = title
+        self.note = ""
+        self.hour = nil
+        self.minute = nil
+        self.colorIndex = 0
+        self.remind = true
+        self.advanceMinutes = 0
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, ymd, title, note, hour, minute, colorIndex, remind, advanceMinutes
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        ymd = try c.decode(String.self, forKey: .ymd)
+        title = try c.decode(String.self, forKey: .title)
+        note = try c.decodeIfPresent(String.self, forKey: .note) ?? ""
+        hour = try c.decodeIfPresent(Int.self, forKey: .hour)
+        minute = try c.decodeIfPresent(Int.self, forKey: .minute)
+        colorIndex = try c.decodeIfPresent(Int.self, forKey: .colorIndex) ?? 0
+        remind = try c.decodeIfPresent(Bool.self, forKey: .remind) ?? true
+        advanceMinutes = try c.decodeIfPresent(Int.self, forKey: .advanceMinutes) ?? 0
+    }
 
     var timeText: String {
         guard let h = hour, let m = minute else { return "全天" }
         return String(format: "%02d:%02d", h, m)
+    }
+
+    /// 触发提醒的绝对时间（未设时间默认当天 09:00，再减去提前量）
+    var fireDate: Date? {
+        let parts = ymd.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        let h = hour ?? 9
+        let m = hour == nil ? 0 : (minute ?? 0)
+        guard let base = CalClock.calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: h, minute: m)) else {
+            return nil
+        }
+        return base.addingTimeInterval(-Double(max(0, advanceMinutes)) * 60)
     }
 }
 
@@ -35,6 +80,7 @@ final class EventStore: ObservableObject {
     private func save() {
         guard let data = try? JSONEncoder().encode(events) else { return }
         UserDefaults.standard.set(data, forKey: key)
+        NotificationManager.shared.sync(events)
     }
 
     func events(on ymd: String) -> [CalendarEvent] {
@@ -57,6 +103,37 @@ final class EventStore: ObservableObject {
     func delete(_ id: UUID) {
         events.removeAll { $0.id == id }
         save()
+    }
+
+    /// 启动后按当前记事重排本地通知
+    func rescheduleReminders() {
+        NotificationManager.shared.sync(events)
+    }
+}
+
+// MARK: - 节日数据仓库（后台算一次，界面直接取用）
+
+final class FestivalStore: ObservableObject {
+    @Published var upcoming: [FestivalItem] = []
+    private var loadedBase: String = ""
+    private var loading = false
+
+    func ensureLoaded() {
+        let base = CalClock.today()
+        let key = CalClock.ymd(base)
+        if loadedBase == key && !upcoming.isEmpty { return }
+        if loading && loadedBase == key { return }
+        loadedBase = key
+        loading = true
+        Task.detached(priority: .userInitiated) {
+            // 预热前后一段时间的日摘要，供月历翻页与年览直接命中缓存
+            DayCache.prewarm(from: CalClock.addDays(base, -45), days: 500)
+            let items = CalendarCatalog.upcoming(from: base, spanDays: 400)
+            await MainActor.run {
+                self.upcoming = items
+                self.loading = false
+            }
+        }
     }
 }
 

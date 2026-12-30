@@ -5,13 +5,14 @@ struct ContentView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var settings: SettingsStore
     @EnvironmentObject var eventStore: EventStore
+    @EnvironmentObject var festivalStore: FestivalStore
     @Environment(\.colorScheme) private var scheme
 
-    @State private var upcoming: [FestivalItem] = []
     @State private var showDetail = false
     @State private var showJump = false
     @State private var editingEvent: CalendarEvent? = nil
     @State private var showNewEvent = false
+    @Namespace private var tabPillNamespace
 
     private var accent: Color { HualiPalette.accent(scheme) }
 
@@ -22,16 +23,17 @@ struct ContentView: View {
 
                 VStack(spacing: 0) {
                     topToolbar
-                    switch state.tab {
-                    case .calendar:
-                        calendarScroll
-                    case .festivals:
-                        FestivalsView()
-                    case .year:
-                        YearOverviewView()
-                    case .settings:
-                        SettingsView()
+                    ZStack(alignment: .top) {
+                        tabContent
+                            .id(state.tab)
+                            .transition(.asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 10)),
+                                removal: .opacity
+                            ))
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .clipped()
+                    .animation(.easeInOut(duration: 0.22), value: state.tab)
                 }
                 .environment(\.tintColor, accent)
             }
@@ -58,10 +60,22 @@ struct ContentView: View {
             DateJumpSheet()
         }
         .task {
-            let items = await Task.detached(priority: .userInitiated) {
-                CalendarCatalog.upcoming(spanDays: 400)
-            }.value
-            await MainActor.run { upcoming = items }
+            eventStore.rescheduleReminders()
+            festivalStore.ensureLoaded()
+        }
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch state.tab {
+        case .calendar:
+            calendarScroll
+        case .festivals:
+            FestivalsView()
+        case .year:
+            YearOverviewView()
+        case .settings:
+            SettingsView()
         }
     }
 
@@ -86,6 +100,9 @@ struct ContentView: View {
             }
             Spacer()
             GlassIconButton(symbol: "calendar.badge.clock") {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    state.tab = .calendar
+                }
                 state.goToday()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
@@ -100,7 +117,7 @@ struct ContentView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - 日历主滚动页
+    // MARK: - 日历主滚动页（仅保留选中日卡片 + 月历）
 
     private var calendarScroll: some View {
         ScrollView {
@@ -118,36 +135,6 @@ struct ContentView: View {
                     onSelect: { state.select($0, syncMonth: false) },
                     onShiftMonth: { state.shiftMonth($0) }
                 )
-
-                HStack {
-                    Spacer()
-                    Button {
-                        state.goToday()
-                    } label: {
-                        Text("回到今天")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 14).padding(.vertical, 7)
-                    }
-                    .buttonStyle(GlassCapsuleStyle())
-                    Spacer()
-                }
-
-                if !upcoming.isEmpty {
-                    UpcomingCardWall(items: upcoming) { item in
-                        state.select(item.date)
-                    }
-                }
-
-                if settings.showAlmanac {
-                    AlmanacCard(info: state.selectedInfo)
-                }
-
-                EventsSection(
-                    ymd: state.selectedInfo.ymd,
-                    events: eventStore.events(on: state.selectedInfo.ymd),
-                    onAdd: { showNewEvent = true },
-                    onEdit: { editingEvent = $0 }
-                )
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
@@ -156,44 +143,53 @@ struct ContentView: View {
         .scrollIndicators(.hidden)
     }
 
-    // MARK: - 底部悬浮玻璃胶囊 Tab 栏
+    // MARK: - 底部悬浮玻璃胶囊 Tab 栏（选中态与底栏同心圆角）
 
     private var bottomGlassBar: some View {
         HStack(spacing: 4) {
             ForEach(MainTab.allCases) { tab in
+                let isSelected = state.tab == tab
                 Button {
-                    state.tab = tab
+                    guard state.tab != tab else { return }
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                        state.tab = tab
+                    }
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 } label: {
-                    VStack(spacing: 3) {
+                    VStack(spacing: 2) {
                         Image(systemName: tab.symbol)
-                            .font(.system(size: 17, weight: state.tab == tab ? .semibold : .regular))
+                            .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
+                            .frame(height: 20)
                         Text(tab.rawValue)
-                            .font(.system(size: 10, weight: state.tab == tab ? .semibold : .regular))
+                            .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                            .frame(height: 13)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .foregroundStyle(state.tab == tab ? .white : .secondary)
+                    .frame(height: 54)
+                    .foregroundStyle(isSelected ? Color.white : Color.secondary)
                     .background {
-                        if state.tab == tab {
-                            Capsule().fill(accent)
+                        if isSelected {
+                            // 外框圆角 30、内边距 4 → 内胶囊圆角 26，严格同心
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .fill(accent)
+                                .matchedGeometryEffect(id: "tabPill", in: tabPillNamespace)
                         }
                     }
-                    .contentShape(Capsule())
+                    .contentShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(5)
-        .background(.ultraThinMaterial, in: Capsule())
+        .padding(4)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
         .overlay {
-            Capsule()
+            RoundedRectangle(cornerRadius: 30, style: .continuous)
                 .stroke(
                     LinearGradient(colors: [.white.opacity(scheme == .dark ? 0.24 : 0.72), .white.opacity(0.08)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 0.8
                 )
         }
-        .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 14, y: 5)
+        .shadow(color: .black.opacity(scheme == .dark ? 0.32 : 0.12), radius: 12, y: 4)
     }
 }

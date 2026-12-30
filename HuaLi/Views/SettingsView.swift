@@ -1,10 +1,12 @@
 import SwiftUI
+import UIKit
+import UserNotifications
 
 struct SettingsView: View {
     @EnvironmentObject var settings: SettingsStore
-    @EnvironmentObject var eventStore: EventStore
     @Environment(\.colorScheme) private var scheme
     @Environment(\.tintColor) private var tint
+    @State private var notifStatus: UNAuthorizationStatus = .notDetermined
 
     var body: some View {
         ScrollView {
@@ -41,37 +43,66 @@ struct SettingsView: View {
                     }
                 }
 
-                settingsCard("数据") {
-                    HStack {
-                        Text("本地记事数量")
-                            .font(.subheadline)
+                settingsCard("记事提醒") {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("通知权限")
+                                .font(.subheadline)
+                            Text(notificationStatusText)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer()
-                        Text("\(eventStore.events.count) 条")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if notifStatus == .notDetermined || notifStatus == .denied {
+                            Button(notifStatus == .denied ? "去设置" : "开启") {
+                                handleNotificationAction()
+                            }
+                            .buttonStyle(GlassCapsuleStyle(prominent: true))
+                        }
                     }
-                    HStack {
-                        Text("农历算法")
-                            .font(.subheadline)
-                        Spacer()
-                        Text("LunarSwift")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("农历、二十四节气、干支生肖与法定节假日数据来自开源项目 6tail/lunar-swift（MIT License），完全离线计算，无需联网。")
+                    Text("记事提醒仅在本机运行，到点通过系统通知提醒，不会写入或联动系统日历。")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                Text("华历 1.0.0 · 未签名版，可自行签名安装")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 30)
+        }
+        .scrollIndicators(.hidden)
+        .task {
+            refreshNotificationStatus()
+        }
+    }
+
+    private var notificationStatusText: String {
+        switch notifStatus {
+        case .authorized, .provisional, .ephemeral:
+            return "已开启，记事会按时通知提醒"
+        case .denied:
+            return "已关闭，点击前往系统设置开启"
+        case .notDetermined:
+            return "尚未开启，点击授权后即可收到提醒"
+        @unknown default:
+            return "未知状态"
+        }
+    }
+
+    private func refreshNotificationStatus() {
+        NotificationManager.shared.authorizationStatus { status in
+            notifStatus = status
+        }
+    }
+
+    private func handleNotificationAction() {
+        if notifStatus == .denied {
+            if let url = URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url)
+            }
+        } else {
+            NotificationManager.shared.requestAuthorization { _ in
+                refreshNotificationStatus()
+            }
         }
     }
 

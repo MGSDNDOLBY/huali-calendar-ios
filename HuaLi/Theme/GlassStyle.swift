@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Awe 风格液态玻璃降级层（iOS 17+ 毛玻璃 + 高光描边 + 轻投影）
+// MARK: - Awe 风格液态玻璃降级层（轻量半透明填充 + 高光描边，避免大量实时模糊）
 
 struct HualiGlass: Equatable {
     enum Kind: Equatable { case regular, identity }
@@ -30,7 +30,7 @@ private struct GlassModifier<S: Shape>: ViewModifier {
         } else {
             content.background {
                 ZStack {
-                    shape.fill(.ultraThinMaterial)
+                    shape.fill(scheme == .dark ? Color.white.opacity(0.065) : Color.white.opacity(0.62))
                     if let tint = glass.tintColor {
                         shape.fill(tint.opacity(glass.opacity))
                     }
@@ -39,8 +39,8 @@ private struct GlassModifier<S: Shape>: ViewModifier {
                     shape.stroke(
                         LinearGradient(
                             colors: [
-                                .white.opacity(scheme == .dark ? 0.26 : 0.76),
-                                .white.opacity(scheme == .dark ? 0.04 : 0.14)
+                                .white.opacity(scheme == .dark ? 0.26 : 0.78),
+                                .white.opacity(scheme == .dark ? 0.05 : 0.16)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -48,7 +48,6 @@ private struct GlassModifier<S: Shape>: ViewModifier {
                         lineWidth: 0.75
                     )
                 }
-                .shadow(color: .black.opacity(scheme == .dark ? 0.34 : 0.08), radius: 12, y: 4)
             }
         }
     }
@@ -85,12 +84,12 @@ private struct GlassCapsuleBody: View {
                 if prominent {
                     Capsule().fill(tint ?? themeTint)
                 } else {
-                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(scheme == .dark ? Color.white.opacity(0.085) : Color.white.opacity(0.7))
                 }
             }
             .overlay {
                 Capsule().stroke(
-                    .white.opacity(prominent ? (scheme == .dark ? 0.2 : 0.32) : (scheme == .dark ? 0.24 : 0.65)),
+                    .white.opacity(prominent ? (scheme == .dark ? 0.2 : 0.32) : (scheme == .dark ? 0.22 : 0.65)),
                     lineWidth: 0.7
                 )
             }
@@ -137,7 +136,7 @@ extension Font {
     }
 }
 
-// MARK: - 环境光背景（给玻璃提供折射层次）
+// MARK: - 环境光背景（纯渐变叠加，无高斯模糊，GPU 开销极低）
 
 struct AmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
@@ -153,25 +152,42 @@ struct AmbientBackground: View {
             )
             .ignoresSafeArea()
 
-            Circle()
-                .fill(HualiPalette.accent(scheme).opacity(scheme == .dark ? 0.26 : 0.16))
-                .frame(width: 340, height: 340)
-                .blur(radius: 70)
-                .offset(x: -140, y: -260)
+            GeometryReader { proxy in
+                let w = proxy.size.width
+                let h = proxy.size.height
+                let alphaBoost: Double = scheme == .dark ? 1.0 : 0.78
+                ZStack {
+                    RadialGradient(
+                        colors: [HualiPalette.accent(scheme).opacity(scheme == .dark ? 0.24 : 0.13), .clear],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: 300
+                    )
+                    .frame(width: 600, height: 600)
+                    .position(x: w * 0.12, y: h * 0.08)
 
-            Circle()
-                .fill(HualiPalette.gold.opacity(scheme == .dark ? 0.14 : 0.15))
-                .frame(width: 300, height: 300)
-                .blur(radius: 80)
-                .offset(x: 150, y: 120)
+                    RadialGradient(
+                        colors: [HualiPalette.gold.opacity((scheme == .dark ? 0.14 : 0.15) * alphaBoost), .clear],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: 280
+                    )
+                    .frame(width: 560, height: 560)
+                    .position(x: w * 0.95, y: h * 0.55)
 
-            Circle()
-                .fill(HualiPalette.jade.opacity(scheme == .dark ? 0.12 : 0.09))
-                .frame(width: 280, height: 280)
-                .blur(radius: 80)
-                .offset(x: -120, y: 420)
+                    RadialGradient(
+                        colors: [HualiPalette.jade.opacity((scheme == .dark ? 0.12 : 0.09) * alphaBoost), .clear],
+                        center: .center,
+                        startRadius: 0,
+                        endRadius: 260
+                    )
+                    .frame(width: 520, height: 520)
+                    .position(x: w * 0.1, y: h * 0.9)
+                }
+            }
+            .ignoresSafeArea()
         }
-        .ignoresSafeArea()
+        .drawingGroup(opaque: false, colorMode: .nonLinear)
     }
 }
 

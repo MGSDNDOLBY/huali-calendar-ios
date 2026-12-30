@@ -25,6 +25,10 @@ enum CalClock {
         return date(year: c.year ?? 2026, month: c.month ?? 1, day: c.day ?? 1)
     }
 
+    static func todayYmd() -> String {
+        ymd(Date())
+    }
+
     static func ymd(_ date: Date) -> String {
         let c = components(date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
@@ -57,7 +61,84 @@ enum CalClock {
     }
 }
 
-// MARK: - 单日完整信息
+// MARK: - 轻量日摘要（月历格 / 年览 / 节日列表用，不含老黄历重字段）
+
+struct DayBrief: Identifiable {
+    let date: Date
+    let ymd: String
+    let year: Int
+    let month: Int
+    let day: Int
+    let weekday: Int           // 0=周日
+    let lunarMonthText: String // 如「腊月」「闰六月」
+    let lunarDayText: String   // 如「初一」「廿三」
+    let lunarCellText: String  // 月历格内农历短文案
+    let specialText: String?   // 节日或节气（优先展示）
+    let solarTerm: String
+    let lunarFestivals: [String]
+    let solarFestivals: [String]
+    let holidayName: String?
+    let holiday: Holiday?
+    let isAdjustmentWorkday: Bool
+    let isRest: Bool
+    let yearGanZhi: String
+    let zodiac: String
+
+    var id: String { ymd }
+    var isToday: Bool { ymd == CalClock.todayYmd() }
+    var isWeekend: Bool { weekday == 0 || weekday == 6 }
+}
+
+enum DayBriefBuilder {
+    static func make(_ date: Date) -> DayBrief {
+        let c = CalClock.components(date)
+        let y = c.year ?? 2026
+        let m = c.month ?? 1
+        let d = c.day ?? 1
+        let solar = Solar.fromYmdHms(year: y, month: m, day: d)
+        let lunar = Lunar.fromSolar(solar: solar)
+        let holiday = HolidayUtil.getHolidayByYmd(year: y, month: m, day: d)
+        let term = lunar.jieQi
+        let lFest = lunar.festivals
+        let sFest = solar.festivals
+        let lunarDayText = lunar.dayInChinese
+        let lunarMonthText = lunar.monthInChinese
+        let cellLunar = lunar.day == 1 ? lunarMonthText : lunarDayText
+
+        var special: String? = nil
+        if !term.isEmpty { special = term }
+        else if let first = lFest.first { special = first }
+        else if let first = sFest.first { special = first }
+        else if let h = holiday, !h.work, h.day == h.target, !h.name.isEmpty { special = h.name }
+
+        let isAdjWork = holiday?.work ?? false
+        let isRest = isAdjWork ? false : (holiday != nil ? true : (solar.week == 0 || solar.week == 6))
+
+        return DayBrief(
+            date: date,
+            ymd: String(format: "%04d-%02d-%02d", y, m, d),
+            year: y,
+            month: m,
+            day: d,
+            weekday: solar.week,
+            lunarMonthText: lunarMonthText,
+            lunarDayText: lunarDayText,
+            lunarCellText: cellLunar,
+            specialText: special,
+            solarTerm: term,
+            lunarFestivals: lFest,
+            solarFestivals: sFest,
+            holidayName: holiday?.name,
+            holiday: holiday,
+            isAdjustmentWorkday: isAdjWork,
+            isRest: isRest,
+            yearGanZhi: lunar.yearInGanZhi,
+            zodiac: lunar.yearShengXiao
+        )
+    }
+}
+
+// MARK: - 单日完整信息（选中日 / 详情页用）
 
 struct DayInfo: Identifiable {
     let date: Date
@@ -69,10 +150,10 @@ struct DayInfo: Identifiable {
     let solar: Solar
     let lunar: Lunar
 
-    let lunarMonthText: String // 如「腊月」「闰六月」
-    let lunarDayText: String   // 如「初一」「廿三」
-    let lunarCellText: String  // 月历格内农历短文案
-    let specialText: String?   // 节日或节气（优先展示）
+    let lunarMonthText: String
+    let lunarDayText: String
+    let lunarCellText: String
+    let specialText: String?
     let solarTerm: String
     let lunarFestivals: [String]
     let solarFestivals: [String]
@@ -111,7 +192,7 @@ struct DayInfo: Identifiable {
     let tianShenLuck: String
 
     var id: String { ymd }
-    var isToday: Bool { ymd == CalClock.ymd(CalClock.today()) }
+    var isToday: Bool { ymd == CalClock.todayYmd() }
     var isWeekend: Bool { weekday == 0 || weekday == 6 }
 
     var allFestivalLabels: [String] {
@@ -145,14 +226,14 @@ struct DayInfo: Identifiable {
         if !term.isEmpty { special = term }
         else if let first = lFest.first { special = first }
         else if let first = sFest.first { special = first }
-        else if let h = holiday, !h.work, h.day == h.target && !h.name.isEmpty { special = h.name }
+        else if let h = holiday, !h.work, h.day == h.target, !h.name.isEmpty { special = h.name }
 
         let isAdjWork = holiday?.work ?? false
         let isRest = isAdjWork ? false : (holiday != nil ? true : (solar.week == 0 || solar.week == 6))
 
         return DayInfo(
             date: date,
-            ymd: CalClock.ymd(date),
+            ymd: String(format: "%04d-%02d-%02d", y, m, d),
             year: y,
             month: m,
             day: d,
@@ -219,37 +300,65 @@ enum LunarDateConverter {
     }
 }
 
-// MARK: - 缓存
+// MARK: - 缓存（轻量摘要与完整黄历分开，避免一次性计算大量重字段）
 
 final class DayCache {
     private static let shared = DayCache()
-    private var storage: [String: DayInfo] = [:]
+    private var briefs: [String: DayBrief] = [:]
+    private var infos: [String: DayInfo] = [:]
     private let lock = NSLock()
+
+    private func cachedBrief(_ key: String) -> DayBrief? {
+        lock.lock(); defer { lock.unlock() }
+        return briefs[key]
+    }
+
+    private func storeBrief(_ key: String, _ value: DayBrief) {
+        lock.lock(); defer { lock.unlock() }
+        briefs[key] = value
+    }
+
+    static func brief(for date: Date) -> DayBrief {
+        let key = CalClock.ymd(date)
+        if let hit = shared.cachedBrief(key) { return hit }
+        let computed = DayBriefBuilder.make(date)
+        shared.storeBrief(key, computed)
+        return computed
+    }
 
     static func info(for date: Date) -> DayInfo {
         let key = CalClock.ymd(date)
         shared.lock.lock()
-        if let hit = shared.storage[key] {
+        if let hit = shared.infos[key] {
             shared.lock.unlock()
             return hit
         }
         shared.lock.unlock()
         let computed = DayInfo.make(date)
         shared.lock.lock()
-        shared.storage[key] = computed
+        shared.infos[key] = computed
         shared.lock.unlock()
         return computed
     }
 
-    static func monthDays(year: Int, month: Int) -> [DayInfo?] {
+    static func monthDays(year: Int, month: Int) -> [DayBrief?] {
         let count = CalClock.daysInMonth(year: year, month: month)
         let lead = CalClock.firstWeekdayOfMonth(year: year, month: month)
-        var cells: [DayInfo?] = Array(repeating: nil, count: lead)
+        var cells: [DayBrief?] = Array(repeating: nil, count: lead)
         for d in 1...count {
-            cells.append(info(for: CalClock.date(year: year, month: month, day: d)))
+            cells.append(brief(for: CalClock.date(year: year, month: month, day: d)))
         }
         while cells.count % 7 != 0 { cells.append(nil) }
         return cells
+    }
+
+    /// 在后台线程预热一段时间范围内的日摘要，避免首次进入页面时主线程集中计算
+    static func prewarm(from start: Date, days: Int) {
+        var cursor = start
+        for _ in 0..<max(0, days) {
+            _ = brief(for: cursor)
+            cursor = CalClock.addDays(cursor, 1)
+        }
     }
 }
 
@@ -260,6 +369,8 @@ struct FestivalItem: Identifiable, Sendable {
     let date: Date
     let ymd: String
     let kind: Kind
+    /// 是否属于国务院放假安排的法定节假日（传统节日如春节、清明节同时具备两种属性）
+    let isLegalHoliday: Bool
     let daysAway: Int
     let lunarHint: String
 
@@ -269,90 +380,111 @@ struct FestivalItem: Identifiable, Sendable {
         case solarTerm = "节气"
     }
 
-    var id: String { "\(kind.rawValue)-\(name)-\(ymd)" }
+    /// 唯一标识：同一天同一名称只保留一条，避免列表重复 id 造成空白
+    var id: String { "\(ymd)-\(name)" }
+
+    var matches(_ filter: Kind) -> Bool {
+        if filter == .legal { return kind == .legal || isLegalHoliday }
+        return kind == filter
+    }
 }
 
 enum CalendarCatalog {
-    /// 统计今天之后（含今天）指定天数内的传统节日、法定节日、节气
-    static func upcoming(from base: Date = CalClock.today(), spanDays: Int = 400) -> [FestivalItem] {
-        var items: [FestivalItem] = []
-        var seen = Set<String>()
-        for offset in 0...spanDays {
-            let date = CalClock.addDays(base, offset)
-            let info = DayCache.info(for: date)
-            let hint = "\(info.lunarMonthText)\(info.lunarDayText)"
+    /// 国务院放假安排中属于公历固定日期的法定节假日（用于假期数据未覆盖年份的兜底）
+    private static let statutoryFixedNames: [String] = ["元旦节", "劳动节", "国庆节", "国庆中秋", "抗战胜利日"]
+    private static let statutoryLunarNames: Set<String> = ["春节", "端午节", "中秋节"]
 
-            if !info.solarTerm.isEmpty {
-                let key = "节气-\(info.solarTerm)-\(info.ymd)"
-                if seen.insert(key).inserted {
-                    items.append(FestivalItem(name: info.solarTerm, date: date, ymd: info.ymd, kind: .solarTerm, daysAway: offset, lunarHint: hint))
-                }
-            }
-            for f in info.lunarFestivals {
-                let key = "传统-\(f)-\(info.ymd)"
-                if seen.insert(key).inserted {
-                    items.append(FestivalItem(name: f, date: date, ymd: info.ymd, kind: .traditional, daysAway: offset, lunarHint: hint))
-                }
-            }
-            for f in info.solarFestivals {
-                let key = "公历-\(f)-\(info.ymd)"
-                if seen.insert(key).inserted {
-                    items.append(FestivalItem(name: f, date: date, ymd: info.ymd, kind: .legal, daysAway: offset, lunarHint: hint))
-                }
-            }
-            if let h = info.holiday, !h.work && h.day == h.target {
-                let key = "法定-\(h.name)-\(info.ymd)"
-                if seen.insert(key).inserted {
-                    items.append(FestivalItem(name: h.name, date: date, ymd: info.ymd, kind: .legal, daysAway: offset, lunarHint: hint))
-                }
-            }
-        }
-        return items.sorted { $0.date < $1.date }
+    private static func fallbackStatutoryName(_ b: DayBrief) -> String? {
+        if b.month == 1 && b.day == 1 { return "元旦节" }
+        if b.month == 5 && b.day == 1 { return "劳动节" }
+        if b.month == 10 && b.day == 1 { return "国庆节" }
+        return nil
     }
 
-    /// 某一年的全部二十四节气
-    static func solarTerms(year: Int) -> [FestivalItem] {
-        let start = CalClock.date(year: year, month: 1, day: 1)
-        let days = CalClock.daysBetween(start, CalClock.date(year: year + 1, month: 1, day: 1))
+    private static func dayItems(for b: DayBrief, daysAway: Int) -> [FestivalItem] {
+        let hint = b.lunarMonthText + b.lunarDayText
+        let holiday = b.holiday
+        let isLegalDay = holiday != nil && !b.isAdjustmentWorkday && (holiday?.day == holiday?.target) && !(holiday?.name.isEmpty ?? true)
+        let legalName: String? = isLegalDay ? holiday?.name : nil
+        let hasHolidayData = holiday != nil
+
         var out: [FestivalItem] = []
-        for i in 0..<days {
-            let date = CalClock.addDays(start, i)
-            let info = DayCache.info(for: date)
-            if !info.solarTerm.isEmpty {
-                out.append(FestivalItem(name: info.solarTerm, date: date, ymd: info.ymd, kind: .solarTerm, daysAway: i, lunarHint: "\(info.lunarMonthText)\(info.lunarDayText)"))
-            }
+        func push(_ name: String, kind: FestivalItem.Kind, legal: Bool) {
+            guard !name.isEmpty, !out.contains(where: { $0.name == name }) else { return }
+            out.append(FestivalItem(name: name, date: b.date, ymd: b.ymd, kind: kind, isLegalHoliday: legal, daysAway: daysAway, lunarHint: hint))
+        }
+
+        // 传统节日（农历）
+        for f in b.lunarFestivals {
+            let legal = (legalName == f) || (isLegalDay && statutoryLunarNames.contains(f)) || (!hasHolidayData && statutoryLunarNames.contains(f))
+            push(f, kind: .traditional, legal: legal)
+        }
+        // 清明节：既是二十四节气之一，也是传统节日与法定节假日
+        if b.solarTerm == "清明" {
+            push("清明节", kind: .traditional, legal: legalName == "清明节" || !hasHolidayData)
+        }
+        // 二十四节气
+        if !b.solarTerm.isEmpty {
+            push(b.solarTerm, kind: .solarTerm, legal: false)
+        }
+        // 公历法定节假日（元旦、劳动节、国庆节等）：仅使用放假安排数据，避免与公历节日表重复
+        if let ln = legalName, statutoryFixedNames.contains(ln) {
+            push(ln, kind: .legal, legal: true)
+        } else if !hasHolidayData, let fb = fallbackStatutoryName(b) {
+            push(fb, kind: .legal, legal: true)
         }
         return out
     }
 
-    /// 某一年内的重点节日（去重）
+    /// 统计今天之后（含今天）指定天数内的传统节日、法定节假日、二十四节气
+    static func upcoming(from base: Date = CalClock.today(), spanDays: Int = 400) -> [FestivalItem] {
+        var out: [FestivalItem] = []
+        out.reserveCapacity(160)
+        for offset in 0...spanDays {
+            let date = CalClock.addDays(base, offset)
+            let brief = DayCache.brief(for: date)
+            out.append(contentsOf: dayItems(for: brief, daysAway: offset))
+        }
+        return out
+    }
+
+    private static var termCache: [Int: [FestivalItem]] = [:]
+    private static let termLock = NSLock()
+
+    /// 某一年的全部二十四节气
+    static func solarTerms(year: Int) -> [FestivalItem] {
+        termLock.lock()
+        if let hit = termCache[year] {
+            termLock.unlock()
+            return hit
+        }
+        termLock.unlock()
+        let start = CalClock.date(year: year, month: 1, day: 1)
+        let days = CalClock.daysBetween(start, CalClock.date(year: year + 1, month: 1, day: 1))
+        var out: [FestivalItem] = []
+        out.reserveCapacity(24)
+        for i in 0..<days {
+            let date = CalClock.addDays(start, i)
+            let b = DayCache.brief(for: date)
+            if !b.solarTerm.isEmpty {
+                out.append(FestivalItem(name: b.solarTerm, date: date, ymd: b.ymd, kind: .solarTerm, isLegalHoliday: false, daysAway: i, lunarHint: b.lunarMonthText + b.lunarDayText))
+            }
+        }
+        termLock.lock()
+        termCache[year] = out
+        termLock.unlock()
+        return out
+    }
+
+    /// 某一年的全部节日（去重、按日期排序）
     static func festivals(inYear year: Int) -> [FestivalItem] {
         let start = CalClock.date(year: year, month: 1, day: 1)
         let days = CalClock.daysBetween(start, CalClock.date(year: year + 1, month: 1, day: 1))
         var out: [FestivalItem] = []
-        var seen = Set<String>()
         for i in 0..<days {
             let date = CalClock.addDays(start, i)
-            let info = DayCache.info(for: date)
-            let hint = "\(info.lunarMonthText)\(info.lunarDayText)"
-            for f in info.lunarFestivals {
-                let key = "T\(f)-\(info.ymd)"
-                if seen.insert(key).inserted {
-                    out.append(FestivalItem(name: f, date: date, ymd: info.ymd, kind: .traditional, daysAway: i, lunarHint: hint))
-                }
-            }
-            for f in info.solarFestivals {
-                let key = "L\(f)-\(info.ymd)"
-                if seen.insert(key).inserted {
-                    out.append(FestivalItem(name: f, date: date, ymd: info.ymd, kind: .legal, daysAway: i, lunarHint: hint))
-                }
-            }
-            if let h = info.holiday, !h.work && h.day == h.target {
-                let key = "H\(h.name)-\(info.ymd)"
-                if seen.insert(key).inserted {
-                    out.append(FestivalItem(name: h.name, date: date, ymd: info.ymd, kind: .legal, daysAway: i, lunarHint: hint))
-                }
-            }
+            let b = DayCache.brief(for: date)
+            out.append(contentsOf: dayItems(for: b, daysAway: i))
         }
         return out.sorted { $0.date < $1.date }
     }

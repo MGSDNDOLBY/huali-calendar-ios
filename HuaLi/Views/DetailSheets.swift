@@ -4,69 +4,26 @@ import SwiftUI
 
 struct DayDetailSheet: View {
     let info: DayInfo
+    @EnvironmentObject var eventStore: EventStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var scheme
     @Environment(\.tintColor) private var tint
+    @State private var showNewEvent = false
+    @State private var editingEvent: CalendarEvent? = nil
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Text("\(info.year)年\(info.month)月\(info.day)日")
-                                .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.secondary)
-                            Text(info.weekdayChinese).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text(info.lunarMonthText + info.lunarDayText)
-                            .font(.hualiSerif(38, weight: .semibold))
-                            .foregroundStyle(tint)
-                        Text("\(info.yearGanZhi)年 \(info.monthGanZhi)月 \(info.dayGanZhi)日 · \(info.zodiac)年 · \(info.constellation)座")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        if !info.allFestivalLabels.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(info.allFestivalLabels, id: \.self) { label in
-                                        Text(label)
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 10).padding(.vertical, 5)
-                                            .background(tint, in: Capsule())
-                                    }
-                                }
-                            }
-                        }
-                        if !info.solarTerm.isEmpty {
-                            Text("节气 · \(info.solarTerm)")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(HualiPalette.jade)
-                        }
-                    }
-                    .padding(18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.3), in: RoundedRectangle(cornerRadius: 24))
-
+                    headerCard
+                    EventsSection(
+                        ymd: info.ymd,
+                        events: eventStore.events(on: info.ymd),
+                        onAdd: { showNewEvent = true },
+                        onEdit: { editingEvent = $0 }
+                    )
                     AlmanacCard(info: info)
-
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("更多历法信息")
-                            .font(.subheadline.weight(.semibold))
-                        detailLine("黄道黑道", "\(info.tianShenType)（\(info.tianShen) · \(info.tianShenLuck)）")
-                        detailLine("建除十二神", info.zheng)
-                        detailLine("二十八宿", info.xiu)
-                        detailLine("星宿吉凶", info.xiuLuck)
-                        detailLine("日禄", info.dayLu)
-                        detailLine("物候", info.wuHou)
-                        detailLine("六曜", info.liuYao)
-                        if !info.shuJiu.isEmpty { detailLine("数九", info.shuJiu) }
-                        if !info.fu.isEmpty { detailLine("三伏", info.fu) }
-                        detailLine("公历", info.solar.fullString)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.26), in: RoundedRectangle(cornerRadius: 24))
+                    moreInfoCard
                 }
                 .padding(16)
             }
@@ -78,7 +35,73 @@ struct DayDetailSheet: View {
                     Button("完成") { dismiss() }
                 }
             }
+            .sheet(isPresented: $showNewEvent) {
+                EventEditorSheet(ymd: info.ymd, existing: nil)
+                    .environmentObject(eventStore)
+            }
+            .sheet(item: $editingEvent) { ev in
+                EventEditorSheet(ymd: ev.ymd, existing: ev)
+                    .environmentObject(eventStore)
+            }
         }
+    }
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("\(info.year)年\(info.month)月\(info.day)日")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(info.weekdayChinese).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(info.lunarMonthText + info.lunarDayText)
+                .font(.hualiSerif(38, weight: .semibold))
+                .foregroundStyle(tint)
+            Text("\(info.yearGanZhi)年 \(info.monthGanZhi)月 \(info.dayGanZhi)日 · \(info.zodiac)年 · \(info.constellation)座")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if !info.allFestivalLabels.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(info.allFestivalLabels, id: \.self) { label in
+                            Text(label)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(tint, in: Capsule())
+                        }
+                    }
+                }
+            }
+            if !info.solarTerm.isEmpty {
+                Text("节气 · \(info.solarTerm)")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(HualiPalette.jade)
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.3), in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private var moreInfoCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("更多历法信息")
+                .font(.subheadline.weight(.semibold))
+            detailLine("黄道黑道", "\(info.tianShenType)（\(info.tianShen) · \(info.tianShenLuck)）")
+            detailLine("建除十二神", info.zheng)
+            detailLine("二十八宿", info.xiu)
+            detailLine("星宿吉凶", info.xiuLuck)
+            detailLine("日禄", info.dayLu)
+            detailLine("物候", info.wuHou)
+            detailLine("六曜", info.liuYao)
+            if !info.shuJiu.isEmpty { detailLine("数九", info.shuJiu) }
+            if !info.fu.isEmpty { detailLine("三伏", info.fu) }
+            detailLine("公历", info.solar.fullString)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.26), in: RoundedRectangle(cornerRadius: 24))
     }
 
     private func detailLine(_ key: String, _ value: String) -> some View {
@@ -92,6 +115,11 @@ struct DayDetailSheet: View {
 }
 
 // MARK: - 记事编辑
+
+struct ReminderAdvance: Identifiable, Hashable {
+    let id: Int
+    let title: String
+}
 
 struct EventEditorSheet: View {
     let ymd: String
@@ -107,6 +135,19 @@ struct EventEditorSheet: View {
     @State private var hour: Int
     @State private var minute: Int
     @State private var colorIndex: Int
+    @State private var remind: Bool
+    @State private var advance: Int
+    @State private var permissionDenied = false
+
+    private static let advanceOptions: [ReminderAdvance] = [
+        ReminderAdvance(id: 0, title: "准点"),
+        ReminderAdvance(id: 5, title: "提前 5 分钟"),
+        ReminderAdvance(id: 15, title: "提前 15 分钟"),
+        ReminderAdvance(id: 30, title: "提前 30 分钟"),
+        ReminderAdvance(id: 60, title: "提前 1 小时"),
+        ReminderAdvance(id: 180, title: "提前 3 小时"),
+        ReminderAdvance(id: 1440, title: "提前 1 天")
+    ]
 
     init(ymd: String, existing: CalendarEvent?) {
         self.ymd = ymd
@@ -117,6 +158,22 @@ struct EventEditorSheet: View {
         _hour = State(initialValue: existing?.hour ?? 12)
         _minute = State(initialValue: existing?.minute ?? 0)
         _colorIndex = State(initialValue: existing?.colorIndex ?? 0)
+        _remind = State(initialValue: existing?.remind ?? true)
+        _advance = State(initialValue: existing?.advanceMinutes ?? 0)
+    }
+
+    private var reminderSummary: String {
+        let timeText: String
+        if hasTime {
+            timeText = String(format: "%02d:%02d", hour, minute)
+        } else {
+            timeText = "当天 09:00"
+        }
+        if advance == 0 {
+            return "将在 \(timeText) 通过本地通知提醒你"
+        }
+        let label = Self.advanceOptions.first(where: { $0.id == advance })?.title ?? ""
+        return "将在 \(timeText) 的\(label)提醒你"
     }
 
     var body: some View {
@@ -154,6 +211,36 @@ struct EventEditorSheet: View {
                                 }
                                 .pickerStyle(.wheel)
                                 .frame(width: 110, height: 100)
+                            }
+                        }
+                    }
+                    .padding(16)
+                    .hualiGlass(.regular.tint(scheme == .dark ? .clear : .white, opacity: scheme == .dark ? 0 : 0.28), in: RoundedRectangle(cornerRadius: 22))
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("到时间提醒我", isOn: $remind)
+                            .tint(tint)
+                        if remind {
+                            HStack {
+                                Text("提醒时间").font(.subheadline).foregroundStyle(.secondary)
+                                Spacer()
+                                Picker("提醒时间", selection: $advance) {
+                                    ForEach(Self.advanceOptions) { opt in
+                                        Text(opt.title).tag(opt.id)
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .tint(tint)
+                            }
+                            Text(reminderSummary)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if permissionDenied {
+                                Text("通知权限未开启，请到「系统设置 › 通知 › 华历」中允许通知，否则收不到提醒。")
+                                    .font(.caption2)
+                                    .foregroundStyle(tint)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -206,22 +293,45 @@ struct EventEditorSheet: View {
                     Button("取消") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("保存") {
-                        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !trimmed.isEmpty else { return }
-                        var ev = existing ?? CalendarEvent(ymd: ymd, title: trimmed)
-                        ev.title = trimmed
-                        ev.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                        ev.hour = hasTime ? hour : nil
-                        ev.minute = hasTime ? minute : nil
-                        ev.colorIndex = colorIndex
-                        eventStore.upsert(ev)
-                        dismiss()
-                    }
-                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("保存") { save() }
+                        .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .onChange(of: remind) { _, on in
+                if on { requestNotificationPermission() }
+            }
+        }
+    }
+
+    private func requestNotificationPermission() {
+        NotificationManager.shared.requestAuthorization { granted in
+            permissionDenied = !granted
+            if granted {
+                eventStore.rescheduleReminders()
+            }
+        }
+    }
+
+    private func save() {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var ev = existing ?? CalendarEvent(ymd: ymd, title: trimmed)
+        ev.title = trimmed
+        ev.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        ev.hour = hasTime ? hour : nil
+        ev.minute = hasTime ? minute : nil
+        ev.colorIndex = colorIndex
+        ev.remind = remind
+        ev.advanceMinutes = remind ? advance : 0
+        eventStore.upsert(ev)
+        if remind {
+            NotificationManager.shared.requestAuthorization { granted in
+                if granted {
+                    eventStore.rescheduleReminders()
                 }
             }
         }
+        dismiss()
     }
 }
 
