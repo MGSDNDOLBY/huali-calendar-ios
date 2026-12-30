@@ -383,7 +383,7 @@ struct FestivalItem: Identifiable, Sendable {
     /// 唯一标识：同一天同一名称只保留一条，避免列表重复 id 造成空白
     var id: String { "\(ymd)-\(name)" }
 
-    var matches(_ filter: Kind) -> Bool {
+    func matches(_ filter: Kind) -> Bool {
         if filter == .legal { return kind == .legal || isLegalHoliday }
         return kind == filter
     }
